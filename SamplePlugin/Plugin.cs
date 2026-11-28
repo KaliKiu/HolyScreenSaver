@@ -11,6 +11,7 @@ using HolyScreenSaver.HudHandler;
 using HolyScreenSaver.Windows;
 using Lumina.Data.Parsing.Scd;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Numerics;
 using static FFXIVClientStructs.FFXIV.Client.UI.Agent.AgentMJIFarmManagement;
@@ -42,7 +43,7 @@ public sealed class Plugin : IDalamudPlugin
 
     private DateTime _lastUpdate = DateTime.MinValue;
     private const float Speed = 5f; // Speed in pixels per update
-
+    
     public Plugin()
     {
         this.HudHandler = new HolyScreenSaver.HudHandler.HudHandler(GameGui);
@@ -61,9 +62,6 @@ public sealed class Plugin : IDalamudPlugin
             HelpMessage = ""
         });
 
-        Vector2? pos = this.HudHandler.GetHotbarPosition("_ActionBar01");
-        Log.Debug("Hotbar position: {Position}", pos.HasValue ? pos.Value.ToString() : "null");
-
         PluginInterface.UiBuilder.Draw += WindowSystem.Draw;
 
         PluginInterface.UiBuilder.OpenConfigUi += ToggleConfigUi;
@@ -77,34 +75,37 @@ public sealed class Plugin : IDalamudPlugin
     public void InitializeHudStates()
     {
         var cid = PlayerState.ContentId;
-        if (cid == 0) return; 
+        if (cid == 0) return;
         var stats = Configuration.GetStats(cid);
         var random = new Random();
         stats.SavedHudStates.Clear();
 
-        foreach (var entry in HudIdentifiers.Hotbars)
+        foreach (var dictionary in HudHandler.categories)
+        {
+            foreach (var entry in dictionary)
             {
-            var pos = this.HudHandler.GetHotbarPosition(entry.Value);
+                var pos = this.HudHandler.GetHotbarPosition(entry.Value);
                 if (pos.HasValue)
                 {
-                double angleDegrees = random.NextDouble() * 360.0;
+                    double angleRadians = random.NextDouble() * 2.0 * Math.PI;
+                    float velX = Speed * (float)Math.Cos(angleRadians);
+                    float velY = Speed * (float)Math.Sin(angleRadians);
 
-                float angleRadians = (float)(angleDegrees * (Math.PI / 180.0));
-
-                float velX = Speed * MathF.Cos(angleRadians);
-                float velY = Speed * MathF.Sin(angleRadians);
-
-                stats.SavedHudStates.Add(new HudElement
+                    stats.SavedHudStates.Add(new HudElement
                     {
                         ElementId = entry.Value,
                         FirstPosition = pos.Value,
                         CurrentPosition = pos.Value,
                         Velocity = new Vector2(velX, velY)
-                });
+                    });
+                }
+                else
+                {   //meow
+                    Log.Error($"[HolyScreenSaver] SKIP: {entry.Key} ({entry.Value}) was not found in game memory.");
                 }
             }
+        }
         Configuration.Save();
-        Log.Info($"Successfully replaced HUD layout for character {cid}");
     }
     public void ResetAllElements()
     {

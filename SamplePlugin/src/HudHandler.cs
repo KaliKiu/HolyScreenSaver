@@ -1,3 +1,5 @@
+using Dalamud.Interface;
+using Dalamud.Interface.ManagedFontAtlas;
 using Dalamud.IoC;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
@@ -9,6 +11,7 @@ using Serilog;
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using System.Reflection.Metadata.Ecma335;
 
 namespace HolyScreenSaver.HudHandler
 {
@@ -17,9 +20,16 @@ namespace HolyScreenSaver.HudHandler
         [PluginService] internal static IPlayerState PlayerState { get; private set; } = null!;
 
         private readonly IGameGui gameGui;
+        public List<Dictionary<string, string>> categories;
         public HudHandler(IGameGui gameGui)
         {
             this.gameGui = gameGui;
+            this.categories = new List<Dictionary<string, string>>
+            {
+            HudIdentifiers.Hotbars,
+            HudIdentifiers.Combat,
+            HudIdentifiers.World,
+            };
         }
         public unsafe Vector2? GetHotbarPosition(string hudElementName)
         {
@@ -35,6 +45,7 @@ namespace HolyScreenSaver.HudHandler
         public unsafe void SetHotbarPosition(string hudElementName, Vector2 newPos)
         {
             var addonPtrWrapper = this.gameGui.GetAddonByName(hudElementName, 1);
+            
             nint address = (nint)addonPtrWrapper;
 
             if (address == nint.Zero) return;
@@ -52,7 +63,6 @@ namespace HolyScreenSaver.HudHandler
                 addon->RootNode->IsDirty = true;
             }
         }
-        
         public unsafe void UpdateElementPosition(HudElement element)
         {
             Vector2 nextPos = new Vector2(
@@ -84,6 +94,7 @@ namespace HolyScreenSaver.HudHandler
                 vx = -vx;
 
                 px = Math.Clamp(px, 1, screenWidth - 1);
+                HandleSize(element);
             }
 
             if (py <= 0 || py >= screenHeight)
@@ -91,9 +102,30 @@ namespace HolyScreenSaver.HudHandler
                 vy = -vy;
 
                 py = Math.Clamp(py, 1, screenHeight - 1);
+                HandleSize(element);
             }
             element.Velocity = new Vector2(vx, vy);
             element.CurrentPosition = new Vector2(px, py);
+
+        }
+        public unsafe void HandleSize(HudElement element)
+        {
+            var addonPtrWrapper = this.gameGui.GetAddonByName(element.ElementId, 1);
+            nint address = (nint)addonPtrWrapper;
+            if (address == nint.Zero) return;
+            var addon = (FFXIVClientStructs.FFXIV.Component.GUI.AtkUnitBase*)address;
+            
+
+            var random = new Random();
+            var scale = (float)(random.NextDouble() * 1.4 + 0.6);
+            addon->Scale = scale;
+
+            if (addon->RootNode != null)
+            { 
+                addon->RootNode->ScaleX = scale;
+                addon->RootNode->ScaleY = scale;
+                addon->RootNode->IsDirty = true;
+            }
         }
     }
 }
