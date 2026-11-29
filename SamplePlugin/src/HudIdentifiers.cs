@@ -18,7 +18,7 @@ public class HudIdentifiers
         { "Hotbar 8", "_ActionBar08" },
         { "Hotbar 9", "_ActionBar09" },
         { "Cross Hotbar", "_ActionCross" },
-        { "Pet Bar", "_ActionContents" },
+        { "Pet Bar", "_ActionContents" }
     };
 
     public static readonly Dictionary<string, string> Combat = new()
@@ -40,9 +40,9 @@ public class HudIdentifiers
         { "Status Effects (Self)", "_StatusCustom0" },
         { "Status Effects (Target)", "_StatusCustom1" },
         { "Status Effects (Debuffs)", "_StatusCustom2" },
-        { "Status Effects (Debuffs)", "_StatusCustom3" },
-        {"Alliance List", "_AllianceList1" },
-        {"Alliance List", "_AllianceList2" },
+        { "Status Effects3", "_StatusCustom3" },
+        {"Alliance List1", "_AllianceList1" },
+        {"Alliance List2", "_AllianceList2" },
         {"ContentGauge", "_ContentGauge" }
     };
     
@@ -53,10 +53,8 @@ public class HudIdentifiers
         { "Scenario Guide", "_ScenarioTree" },
         { "Main Menu", "_MainCommand" }, //works
         { "Currency", "_Money" }, //works
-        { "Inventory Grid", "_BagWidget" }, //works
         { "Experience Bar", "_Exp" },
         { "Server and Time Info", "_ServerTime" },
-        {"Chat", "ChatLog" },
         {"Notifications", "_Notification" },
         {"DTR", "_DTR" },
         {"BagWidget", "_BagWidget" },
@@ -66,7 +64,6 @@ public class HudIdentifiers
         {"ChatLogPanel_1", "_ChatLogPanel_1"},
         {"ChatLogPanel_2", "_ChatLogPanel_2"},
         {"ChatLogPanel_3", "_ChatLogPanel_3"},
-        {"ChatLog", "_ChatLog" },
-
+        {"ChatLog", "_ChatLog" }
     };
 }
