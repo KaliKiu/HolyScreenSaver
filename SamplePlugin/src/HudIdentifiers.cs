@@ -28,14 +28,22 @@ public class HudIdentifiers
         { "Target Info (Buffs Split)", "_TargetInfoStatus" },
         { "Target Info (Cast Split)", "_TargetInfoCast" },
         { "Focus Target", "_FocusTargetInfo" }, //works
+        {"TargetInfoBuffDebuff", "_TargetInfoBuffDebuff" },
+        {"TargetInfoCastBar", "_TargetInfoCastBar" },
+        { "TargetInfoMainTarget", "_TargetInfoMainTarget" },
         { "Party List", "_PartyList" }, //works
         { "Enemy List", "_EnemyList" }, //works
         { "Limit Break", "_LimitBreak" }, //works
         { "Cast Bar", "_CastBar" }, //works
+        {"CastBarEnemy", "_CastBarEnemy" },
         { "Health/Parameter Bar", "_ParameterWidget" }, //works
-        { "Status Effects (Self)", "_StatusCustomSelf" },
-        { "Status Effects (Target)", "_StatusCustomTarget" },
-        { "Status Effects (Debuffs)", "_StatusCustomDebuff" },
+        { "Status Effects (Self)", "_StatusCustom0" },
+        { "Status Effects (Target)", "_StatusCustom1" },
+        { "Status Effects (Debuffs)", "_StatusCustom2" },
+        { "Status Effects (Debuffs)", "_StatusCustom3" },
+        {"Alliance List", "_AllianceList1" },
+        {"Alliance List", "_AllianceList2" },
+        {"ContentGauge", "_ContentGauge" }
     };
     
     public static readonly Dictionary<string, string> World = new()
@@ -48,5 +56,17 @@ public class HudIdentifiers
         { "Inventory Grid", "_BagWidget" }, //works
         { "Experience Bar", "_Exp" },
         { "Server and Time Info", "_ServerTime" },
+        {"Chat", "ChatLog" },
+        {"Notifications", "_Notification" },
+        {"DTR", "_DTR" },
+        {"BagWidget", "_BagWidget" },
+        { "ToDoList", "_ToDoList" },
+        {"ScenarioTree", "_ScenarioTree"},
+        {"ChatLogPanel_0", "_ChatLogPanel_0"},
+        {"ChatLogPanel_1", "_ChatLogPanel_1"},
+        {"ChatLogPanel_2", "_ChatLogPanel_2"},
+        {"ChatLogPanel_3", "_ChatLogPanel_3"},
+        {"ChatLog", "_ChatLog" },
+
     };
 }
