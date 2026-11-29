@@ -16,6 +16,7 @@ using System.IO;
 using System.Numerics;
 using static FFXIVClientStructs.FFXIV.Client.UI.Agent.AgentMJIFarmManagement;
 
+using AtkUnitBase = FFXIVClientStructs.FFXIV.Component.GUI.AtkUnitBase;
 
 namespace HolyScreenSaver;
 
@@ -41,8 +42,9 @@ public sealed class Plugin : IDalamudPlugin
     private MainWindow MainWindow { get; init; }
     private IFramework framework;
 
-    private DateTime _lastUpdate = DateTime.MinValue;
-    private const float Speed = 5f; // Speed in pixels per update
+    private readonly HashSet<string> _knownElementIds = new();
+
+    private DateTime _lastAddonRefresh = DateTime.MinValue;
     
     public Plugin()
     {
@@ -74,40 +76,53 @@ public sealed class Plugin : IDalamudPlugin
     }
     public void InitializeHudStates()
     {
+        this._lastAddonRefresh = DateTime.Now;
         var cid = PlayerState.ContentId;
         if (cid == 0) return;
         var stats = Configuration.GetStats(cid);
         var random = new Random();
         stats.SavedHudStates.Clear();
+        this.HudHandler.clearActiveHudElements();
 
-        foreach (var dictionary in HudHandler.categories)
+        foreach (var dictionary in this.HudHandler.categories)
         {
             foreach (var entry in dictionary)
             {
-                var pos = this.HudHandler.GetHotbarPosition(entry.Value);
-                if (pos.HasValue)
+                var AddonPtr = this.HudHandler.GetAddonPtr(entry.Value);
+                if (AddonPtr == nint.Zero)
                 {
-                    double angleRadians = random.NextDouble() * 2.0 * Math.PI;
-                    float velX = Speed * (float)Math.Cos(angleRadians);
-                    float velY = Speed * (float)Math.Sin(angleRadians);
+                    Log.Error($"SKIP: {entry.Key} ({entry.Value}) was not found in game memory.(AddonPtr)");
+                    continue;
+                }
+                var pos = this.HudHandler.getHotbarPosition(AddonPtr);
+                if(!pos.HasValue)
+                {
+                    Log.Error($"SKIP: {entry.Key} ({entry.Value}) was not found in game memory.(pos)");
+                    continue;
+                }
 
-                    stats.SavedHudStates.Add(new HudElement
-                    {
-                        ElementId = entry.Value,
-                        FirstPosition = pos.Value,
-                        CurrentPosition = pos.Value,
-                        Velocity = new Vector2(velX, velY)
-                    });
-                }
-                else
-                {   //meow
-                    Log.Error($"[HolyScreenSaver] SKIP: {entry.Key} ({entry.Value}) was not found in game memory.");
-                }
+                double angleRadians = random.NextDouble() * 2.0 * Math.PI;
+                float velX = stats.Speed * (float)Math.Cos(angleRadians);
+                float velY = stats.Speed * (float)Math.Sin(angleRadians);
+
+                stats.SavedHudStates.Add(new HudElement
+                {
+                    ElementId = entry.Value,
+                    FirstPosition = pos.Value,
+                });
+                this.HudHandler.addActiveHudElement(new ActiveHudElement
+                {
+                    ElementId = entry.Value,
+                    AddonPtr = AddonPtr,
+                    CurrentPosition = pos.Value,
+                    Velocity = new Vector2(velX, velY)
+                });
             }
         }
         Configuration.Save();
+        this.HudHandler.characterstats = Configuration.GetStats(cid);
     }
-    public void ResetAllElements()
+    /*public void ResetAllElements()
     {
         var cid = PlayerState.ContentId;
         CharacterStats stats = Configuration.GetStats(cid);
@@ -119,26 +134,86 @@ public sealed class Plugin : IDalamudPlugin
             HudHandler.UpdateElementPosition(element);
 
         }
-    }
+    }*/
     public void OnUpdate(IFramework framework)
     {
-        var cid = PlayerState.ContentId;
-        CharacterStats stats = Configuration.GetStats(cid);
+        if (!this.HudHandler.characterstats.MoveBool)
+            return;
 
-        if (stats.MoveBool)
+        if (DateTime.UtcNow - this._lastAddonRefresh > TimeSpan.FromSeconds(5))
         {
-            MoveElements();
+            AddonRefresh();
+            _lastAddonRefresh = DateTime.UtcNow;
         }
+
+        MoveElements();
     }
+    
     private void MoveElements()
     {
-        var cid = PlayerState.ContentId;
-        CharacterStats stats = Configuration.GetStats(cid);
-        foreach(var element in stats.SavedHudStates)
+        foreach(var element in this.HudHandler.characterstats.SavedHudStates)
         {
-            HudHandler.UpdateElementPosition(element);
-            HudHandler.HandleBouncing(element, 1920f, 1080f);
-            Log.Debug($"{element.ElementId} is now at {element.CurrentPosition} with velocity {element.Velocity}");
+            var activeElement = this.HudHandler.getActiveHudElement(element.ElementId);
+            if (activeElement == null)
+            {
+                Log.Error($"ActiveHudElement not found for ElementId: {element.ElementId}");
+                continue;
+            }
+
+            this.HudHandler.UpdateElementPosition(activeElement); 
+            this.HudHandler.HandleBouncing(activeElement);
+            //Log.Debug($"{element.ElementId} is now at {activeElement.CurrentPosition} with velocity {activeElement.Velocity}");
+        }
+    }
+    private void AddonRefresh()
+    {
+        var cid = PlayerState.ContentId;
+        if (cid == 0) return;
+
+        var stats = this.HudHandler.characterstats;
+
+        // Sync lookup cache once if empty
+        if (_knownElementIds.Count != stats.SavedHudStates.Count)
+        {
+            _knownElementIds.Clear();
+            foreach (var saved in stats.SavedHudStates)
+                _knownElementIds.Add(saved.ElementId);
+        }
+
+        foreach (var dictionary in this.HudHandler.categories)
+        {
+            foreach (var entry in dictionary)
+            {
+                if (_knownElementIds.Contains(entry.Value))
+                    continue;
+
+                var addonPtr = this.HudHandler.GetAddonPtr(entry.Value);
+                if (addonPtr == nint.Zero)
+                    continue;
+
+                var pos = this.HudHandler.getHotbarPosition(addonPtr);
+                if (!pos.HasValue)
+                    continue;
+
+                double angleRadians = this.HudHandler._rng.NextDouble() * 2.0 * Math.PI;
+                float velX = stats.Speed * (float)Math.Cos(angleRadians);
+                float velY = stats.Speed * (float)Math.Sin(angleRadians);
+
+                stats.SavedHudStates.Add(new HudElement
+                {
+                    ElementId = entry.Value,
+                    FirstPosition = pos.Value,
+                });
+                _knownElementIds.Add(entry.Value);
+
+                this.HudHandler.addActiveHudElement(new ActiveHudElement
+                {
+                    ElementId = entry.Value,
+                    AddonPtr = addonPtr,
+                    CurrentPosition = pos.Value,
+                    Velocity = new Vector2(velX, velY)
+                });
+            }
         }
     }
     public void Dispose()
@@ -148,9 +223,10 @@ public sealed class Plugin : IDalamudPlugin
         PluginInterface.UiBuilder.OpenMainUi -= ToggleMainUi;
         
         WindowSystem.RemoveAllWindows();
-
+        Configuration?.Save();
         ConfigWindow.Dispose();
         MainWindow.Dispose();
+        this.HudHandler?.Dispose();
 
         CommandManager.RemoveHandler(CommandName);
     }

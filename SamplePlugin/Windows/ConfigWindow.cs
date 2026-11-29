@@ -45,7 +45,7 @@ public class ConfigWindow : Window, IDisposable
     {
         var cid = Plugin.PlayerState.ContentId;
         var stats = configuration.GetStats(cid);
-
+        /*
         if(ImGui.Button("GetPos"))
         {
             Log.Debug("Pressed get position button");
@@ -66,14 +66,14 @@ public class ConfigWindow : Window, IDisposable
         {
             Log.Debug("Pressed set position button");
             this.plugin.HudHandler.SetHotbarPosition("_ActionBar01", new Vector2(678, 956));
-        }
-        var movebool = stats.MoveBool;
-        if (ImGui.Checkbox("Gambling Mode", ref movebool))
+        }*/
+        var moveBool = this.plugin.HudHandler.characterstats.MoveBool;
+        if (ImGui.Checkbox("Gambling Mode", ref moveBool))
         {
-            stats.MoveBool = movebool;
-            configuration.Save();
+            this.plugin.HudHandler.characterstats.MoveBool = moveBool;
+            
         }
-        if (ImGui.Button("SaveHudLayout"))
+        /*if (ImGui.Button("SaveHudLayout"))
         {
             Log.Debug("Pressed save HUD layout button");
             this.plugin.InitializeHudStates();
@@ -83,6 +83,7 @@ public class ConfigWindow : Window, IDisposable
             Log.Debug("Pressed save HUD layout button");
             this.plugin.ResetAllElements();
             configuration.Save();
-        }
+        }*/
     }
+    
 }

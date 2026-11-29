@@ -9,6 +9,7 @@ public class CharacterStats
 {
     public List<HudElement> SavedHudStates { get; set; } = new();
     public bool MoveBool { get; set; } = false;
+    public float Speed { get; set; } = 5f;
 }
 [Serializable]
 public class Configuration : IPluginConfiguration

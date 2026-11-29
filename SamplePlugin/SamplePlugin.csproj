@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Project Sdk="Dalamud.NET.Sdk/15.0.0">
   <PropertyGroup>
+    <AssemblyName>HolyScreenSaver</AssemblyName>
     <Version>0.0.0.1</Version>
     <PackageProjectUrl>https://github.com/KaliKiu/HolyScreenSaver</PackageProjectUrl>
     <PackageLicenseExpression>AGPL-3.0-or-later</PackageLicenseExpression>
