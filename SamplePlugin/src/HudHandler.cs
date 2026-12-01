@@ -65,6 +65,14 @@ namespace HolyScreenSaver.HudHandler
             return new Vector2(addon->X, addon->Y);
         }
 
+        public unsafe short GetHotbarScale(nint addonPtr)
+        {
+            if (addonPtr == nint.Zero)
+                return 100;
+            var addon = (AtkUnitBase*)addonPtr;
+            return (short)(addon->Scale);
+        }
+
         public ActiveHudElement? GetActiveHudElement(string elementId)
         {
             return this.ActiveHudElements.Find(e => e.ElementId == elementId);
@@ -79,7 +87,7 @@ namespace HolyScreenSaver.HudHandler
             return this.characterstats;
         }
 
-        private unsafe void SetHotbarPosition(ActiveHudElement element, Vector2 newPos)
+        public unsafe void SetHotbarPosition(ActiveHudElement element, Vector2 newPos)
         {
             var addon = (AtkUnitBase*)element.AddonPtr;
             if (addon == null)
@@ -90,8 +98,22 @@ namespace HolyScreenSaver.HudHandler
 
             if (addon->RootNode != null)
             {
-                addon->RootNode->X = newPos.X;
-                addon->RootNode->Y = newPos.Y;
+                addon->RootNode->SetXShort((short)newPos.X);
+                addon->RootNode->SetYShort((short)newPos.Y);
+                addon->RootNode->IsDirty = true;
+            }
+        }
+
+        public unsafe void SetHotbarScale(ActiveHudElement element, float newScale)
+        {
+            var addon = (AtkUnitBase*)element.AddonPtr;
+            if (addon == null)
+                return;
+            addon->Scale = newScale;
+            if (addon->RootNode != null)
+            {
+                addon->RootNode->ScaleX = newScale;
+                addon->RootNode->ScaleY = newScale;
                 addon->RootNode->IsDirty = true;
             }
         }

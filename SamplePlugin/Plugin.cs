@@ -1,8 +1,10 @@
 using Dalamud.Game.Command;
+using Dalamud.Game.NativeWrapper;
 using Dalamud.Interface.Windowing;
 using Dalamud.IoC;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
+using FFXIVClientStructs.FFXIV.Component.GUI;
 using HolyScreenSaver.Data;
 using HolyScreenSaver.HudHandler;
 using HolyScreenSaver.Windows;
@@ -65,7 +67,7 @@ public sealed class Plugin : IDalamudPlugin
             InitializeHudStates();
     }
 
-    public void InitializeHudStates()
+    public unsafe void InitializeHudStates()
     {
         if (_isDisposed)
             return;
@@ -127,6 +129,12 @@ public sealed class Plugin : IDalamudPlugin
                 });
                 _knownElementIds.Add(entry.Value);
 
+                stats.SavedHudStates.Add(new HudElement
+                {
+                    ElementId = entry.Value,
+                    FirstPosition = pos.Value,
+                    scale = ((AtkUnitBase*)addonPtr)->Scale
+                });
                 handler.AddActiveHudElement(new ActiveHudElement
                 {
                     ElementId = entry.Value,
@@ -179,7 +187,7 @@ public sealed class Plugin : IDalamudPlugin
         }
     }
 
-    private void AddonRefresh()
+    private unsafe void AddonRefresh()
     {
         if (_isDisposed || HudHandler == null)
             return;
@@ -210,20 +218,14 @@ public sealed class Plugin : IDalamudPlugin
                     continue;
 
                 var addonPtr = HudHandler.GetAddonPtr(entry.Value);
-                if (addonPtr == nint.Zero)
+                if (addonPtr == nint.Zero || (AtkUnitBase*)addonPtr == null)
                     continue;
-
                 var pos = HudHandler.GetHotbarPosition(addonPtr);
                 if (!pos.HasValue)
                     continue;
 
                 var velocity = HolyScreenSaver.HudHandler.HudHandler.CreateRandomVelocity(stats.Speed, rng);
 
-                stats.SavedHudStates.Add(new HudElement
-                {
-                    ElementId = entry.Value,
-                    FirstPosition = pos.Value,
-                });
                 _knownElementIds.Add(entry.Value);
 
                 HudHandler.AddActiveHudElement(new ActiveHudElement
@@ -232,12 +234,88 @@ public sealed class Plugin : IDalamudPlugin
                     AddonPtr = addonPtr,
                     CurrentPosition = pos.Value,
                     Velocity = velocity,
+                    scale = ((AtkUnitBase*)addonPtr)->Scale
                 });
             }
         }
     }
 
-    
+    public void SetAndLoadHud()
+    {
+        if(HudHandler.GetCharacterStats().MoveBool)
+        {
+            SetHUDLayout();
+        }
+        else
+        {
+            LoadHUDLayout();
+        }
+    }
+
+    public unsafe void SetHUDLayout()
+    {
+        if (_isDisposed || HudHandler == null)
+            return;
+
+        var cid = PlayerState.ContentId;
+        var stats = HudHandler.GetCharacterStats();
+        if (cid == 0 || stats == null)
+            return;
+        foreach (var dictionary in HudHandler.GetCategories())
+        {
+            if (dictionary == null)
+                continue;
+
+            foreach (var entry in dictionary)
+            {
+                var addonPtr = HudHandler.GetAddonPtr(entry.Value);
+                if (addonPtr == nint.Zero || (AtkUnitBase*)addonPtr == null)
+                {
+                    Log.Error("$Failed to get addon ptr for entry: {0}", entry.Value, " SetHudLayout");
+                    continue;
+                }
+                var pos = HudHandler.GetHotbarPosition(addonPtr);
+                if (!pos.HasValue)
+                    continue;
+                stats.SavedHudStates.Add(new HudElement
+                {
+                    ElementId = entry.Value,
+                    FirstPosition = pos.Value,
+                    scale = ((AtkUnitBase*)addonPtr)->Scale
+                });
+
+            }
+        }
+        Configuration.Save();
+    }
+
+    public unsafe void LoadHUDLayout()
+    {
+        if (_isDisposed || HudHandler == null)
+            return;
+
+        var cid = PlayerState.ContentId;
+        var stats = HudHandler.GetCharacterStats();
+        if (cid == 0 || stats == null)
+            return;
+        foreach (var dictionary in HudHandler.GetCategories())
+        {
+            if (dictionary == null)
+                continue;
+
+            foreach (var entry in dictionary)
+            {
+                var element = HudHandler.GetActiveHudElement(entry.Value);
+                if (element == null || element.AddonPtr == nint.Zero)
+                {
+                    continue;
+                }
+                HudHandler.SetHotbarPosition(element, stats.SavedHudStates.Find(e => e.ElementId == entry.Value).FirstPosition);
+                HudHandler.SetHotbarScale(element, stats.SavedHudStates.Find(e => e.ElementId == entry.Value).scale);
+            }
+        }
+
+    }
 
     private void TeardownSession()
     {

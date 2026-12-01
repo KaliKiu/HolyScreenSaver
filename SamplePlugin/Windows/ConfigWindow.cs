@@ -67,11 +67,11 @@ public class ConfigWindow : Window, IDisposable
             Log.Debug("Pressed set position button");
             this.plugin.HudHandler.SetHotbarPosition("_ActionBar01", new Vector2(678, 956));
         }*/
-        var moveBool = this.plugin.HudHandler.characterstats.MoveBool;
+        var moveBool = plugin.HudHandler.GetCharacterStats().MoveBool;
         if (ImGui.Checkbox("Gambling Mode", ref moveBool))
         {
-            this.plugin.HudHandler.characterstats.MoveBool = moveBool;
-            
+            this.plugin.HudHandler.GetCharacterStats().MoveBool = moveBool;
+            this.plugin.SetAndLoadHud();
         }
         /*if (ImGui.Button("SaveHudLayout"))
         {
