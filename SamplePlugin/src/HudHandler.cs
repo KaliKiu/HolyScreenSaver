@@ -11,10 +11,10 @@ namespace HolyScreenSaver.HudHandler
     public class HudHandler
     {
         private readonly IGameGui gameGui;
-        public CharacterStats characterstats;
-        public List<Dictionary<string, string>> categories;
+        private CharacterStats characterstats;
+        private List<Dictionary<string, string>> categories;
         private List<ActiveHudElement> ActiveHudElements;
-        public readonly Random _rng = new();
+        private readonly Random _rng = new();
 
         public HudHandler(IGameGui gameGui)
         {
@@ -28,19 +28,19 @@ namespace HolyScreenSaver.HudHandler
             };
             this.ActiveHudElements = new List<ActiveHudElement>();
         }
-
+        
         public void Dispose()
         {
             this.ActiveHudElements.Clear();
             this.categories.Clear();
         }
 
-        public void addActiveHudElement(ActiveHudElement element)
+        public void AddActiveHudElement(ActiveHudElement element)
         {
             this.ActiveHudElements.Add(element);
         }
 
-        public void clearActiveHudElements()
+        public void ClearActiveHudElements()
         {
             this.ActiveHudElements.Clear();
         }
@@ -50,8 +50,13 @@ namespace HolyScreenSaver.HudHandler
             var addonPtrWrapper = this.gameGui.GetAddonByName(hudElementName, 1);
             return (nint)addonPtrWrapper;
         }
+        
+        public List<Dictionary<string, string>> GetCategories()
+        {
+            return this.categories;
+        }
 
-        public unsafe Vector2? getHotbarPosition(nint addonPtr)
+        public unsafe Vector2? GetHotbarPosition(nint addonPtr)
         {
             if (addonPtr == nint.Zero)
                 return null;
@@ -60,12 +65,21 @@ namespace HolyScreenSaver.HudHandler
             return new Vector2(addon->X, addon->Y);
         }
 
-        public ActiveHudElement? getActiveHudElement(string elementId)
+        public ActiveHudElement? GetActiveHudElement(string elementId)
         {
             return this.ActiveHudElements.Find(e => e.ElementId == elementId);
         }
 
-        public unsafe void SetHotbarPosition(ActiveHudElement element, Vector2 newPos)
+        public void SetCharacterStats(CharacterStats stats)
+        {
+            this.characterstats = stats;
+        }
+        public CharacterStats GetCharacterStats()
+        {
+            return this.characterstats;
+        }
+
+        private unsafe void SetHotbarPosition(ActiveHudElement element, Vector2 newPos)
         {
             var addon = (AtkUnitBase*)element.AddonPtr;
             if (addon == null)
@@ -82,9 +96,9 @@ namespace HolyScreenSaver.HudHandler
             }
         }
 
-        public unsafe Vector2 GetElementScaledSize(ActiveHudElement element)
+        private unsafe Vector2 GetElementScaledSize(ActiveHudElement element)
         {
-            if (element == null)
+            if (element == null || element.AddonPtr == nint.Zero)
                 return Vector2.Zero;
 
             var addon = (AtkUnitBase*)element.AddonPtr;
@@ -102,7 +116,7 @@ namespace HolyScreenSaver.HudHandler
             return new Vector2(addon->GetScaledWidth(true), addon->GetScaledHeight(true));
         }
 
-        public Vector2 GetViewPortSize()
+        private Vector2 GetViewPortSize()
         {
             var size = ImGui.GetMainViewport().Size;
             return size.X > 0 && size.Y > 0 ? size : new Vector2(1920f, 1080f);
@@ -110,7 +124,7 @@ namespace HolyScreenSaver.HudHandler
 
         public unsafe void UpdateElementPosition(ActiveHudElement element)
         {
-            if (element == null)
+            if (element == null || element.AddonPtr == nint.Zero)
                 return;
 
             Vector2 nextPos = element.CurrentPosition + element.Velocity;
@@ -120,7 +134,7 @@ namespace HolyScreenSaver.HudHandler
 
         public unsafe void HandleBouncing(ActiveHudElement element)
         {
-            if (element == null)
+            if (element == null || element.AddonPtr == nint.Zero)
                 return;
 
             var addon = (AtkUnitBase*)element.AddonPtr;
@@ -166,8 +180,8 @@ namespace HolyScreenSaver.HudHandler
             if (bounced)
             {
                 HandleSize(element);
-
-                // Recalculate size after scaling so right/bottom edge uses the new size
+                HandleVelocity(element);
+                
                 Vector2 newSize = GetElementScaledSize(element);
                 float newMaxX = Math.Max(1f, screen.X - newSize.X);
                 float newMaxY = Math.Max(1f, screen.Y - newSize.Y);
@@ -184,9 +198,9 @@ namespace HolyScreenSaver.HudHandler
             }
         }
 
-        public unsafe void HandleSize(ActiveHudElement element)
+        private unsafe void HandleSize(ActiveHudElement element)
         {
-            if (element == null)
+            if (element == null || element.AddonPtr == nint.Zero)
                 return;
 
             var addon = (AtkUnitBase*)element.AddonPtr;
@@ -194,9 +208,8 @@ namespace HolyScreenSaver.HudHandler
                 return;
 
             float currentScale = addon->Scale > 0.01f ? addon->Scale : 1f;
-            float targetScale = (float)(_rng.NextDouble() * 1.0 + 0.65); // 0.65x to 1.65x
+            float targetScale = (float)(_rng.NextDouble() * 1.0 + 0.65);
 
-            // Move 45% toward the new target on each bounce for a smoother transition
             float nextScale = Math.Clamp(currentScale + (targetScale - currentScale) * 0.45f, 0.65f, 1.65f);
 
             addon->Scale = nextScale;
@@ -207,6 +220,54 @@ namespace HolyScreenSaver.HudHandler
                 addon->RootNode->ScaleY = nextScale;
                 addon->RootNode->IsDirty = true;
             }
+        }
+        private unsafe void HandleVelocity(ActiveHudElement element)
+        {
+            if(element == null || element.AddonPtr == nint.Zero)
+                return;
+             
+            element.Velocity = HolyScreenSaver.HudHandler.HudHandler.CreateRandomVelocity(characterstats.Speed, _rng);
+        }
+        public unsafe bool RefreshAndValidateAddon(string elementId)
+        {
+            var activeElement = GetActiveHudElement(elementId);
+            if (activeElement == null || string.IsNullOrWhiteSpace(elementId))
+                return false;
+
+            var freshPtr = GetAddonPtr(elementId);
+            if (freshPtr == nint.Zero)
+            {
+                activeElement.AddonPtr = nint.Zero;
+                return false;
+            }
+
+            var addon = (AtkUnitBase*)freshPtr;
+            if (addon == null)
+            {
+                activeElement.AddonPtr = nint.Zero;
+                return false;
+            }
+
+            activeElement.AddonPtr = freshPtr;
+            return true;
+        }
+        public static Vector2 CreateRandomVelocity(float speed, Random rng)
+        {
+            float sampledSpeed = SampleNormalSpeed(rng, mean: speed, stdDev: speed * 0.2f, min: 1f, max: 50f);
+            double angleRadians = rng.NextDouble() * 2.0 * Math.PI;
+            return new Vector2(
+                sampledSpeed * (float)Math.Cos(angleRadians),
+                sampledSpeed * (float)Math.Sin(angleRadians)
+            );
+        }
+        private static float SampleNormalSpeed(Random rng, float mean = 5f, float stdDev = 4f, float min = 1f, float max = 50f)
+        {
+            double u1 = 1.0 - rng.NextDouble();
+            double u2 = rng.NextDouble();
+            double randStdNormal = Math.Sqrt(-2.0 * Math.Log(u1)) * Math.Sin(2.0 * Math.PI * u2);
+
+            float value = mean + stdDev * (float)randStdNormal;
+            return Math.Clamp(value, min, max);
         }
     }
 }

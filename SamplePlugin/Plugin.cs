@@ -86,15 +86,15 @@ public sealed class Plugin : IDalamudPlugin
         }
 
         var handler = new HolyScreenSaver.HudHandler.HudHandler(GameGui);
-        handler.characterstats = stats;
+        handler.SetCharacterStats(stats);
 
         _knownElementIds.Clear();
         stats.SavedHudStates.Clear();
         _lastAddonRefresh = DateTime.UtcNow;
 
-        var random = handler._rng;
+        var random = new Random();
 
-        foreach (var dictionary in handler.categories)
+        foreach (var dictionary in handler.GetCategories())
         {
             if (dictionary == null)
                 continue;
@@ -111,14 +111,14 @@ public sealed class Plugin : IDalamudPlugin
                     continue;
                 }
 
-                var pos = handler.getHotbarPosition(addonPtr);
+                var pos = handler.GetHotbarPosition(addonPtr);
                 if (!pos.HasValue)
                 {
                     Log.Debug($"SKIP: {entry.Key} ({entry.Value}) has no valid position (pos).");
                     continue;
                 }
 
-                var velocity = CreateRandomVelocity(stats.Speed, random);
+                var velocity = HolyScreenSaver.HudHandler.HudHandler.CreateRandomVelocity(stats.Speed, random);
 
                 stats.SavedHudStates.Add(new HudElement
                 {
@@ -127,7 +127,7 @@ public sealed class Plugin : IDalamudPlugin
                 });
                 _knownElementIds.Add(entry.Value);
 
-                handler.addActiveHudElement(new ActiveHudElement
+                handler.AddActiveHudElement(new ActiveHudElement
                 {
                     ElementId = entry.Value,
                     AddonPtr = addonPtr,
@@ -146,7 +146,7 @@ public sealed class Plugin : IDalamudPlugin
         if (_isDisposed || !ClientState.IsLoggedIn || HudHandler == null)
             return;
 
-        var stats = HudHandler.characterstats;
+        var stats = HudHandler.GetCharacterStats();
         if (stats == null || !stats.MoveBool)
             return;
 
@@ -170,7 +170,7 @@ public sealed class Plugin : IDalamudPlugin
             if (string.IsNullOrWhiteSpace(element.ElementId))
                 continue;
 
-            var activeElement = HudHandler.getActiveHudElement(element.ElementId);
+            var activeElement = HudHandler.GetActiveHudElement(element.ElementId);
             if (activeElement == null || activeElement.AddonPtr == nint.Zero)
                 continue;
 
@@ -185,7 +185,7 @@ public sealed class Plugin : IDalamudPlugin
             return;
 
         var cid = PlayerState.ContentId;
-        var stats = HudHandler.characterstats;
+        var stats = HudHandler.GetCharacterStats();
         if (cid == 0 || stats == null)
             return;
 
@@ -198,26 +198,26 @@ public sealed class Plugin : IDalamudPlugin
                     _knownElementIds.Add(saved.ElementId);
             }
         }
-
-        foreach (var dictionary in HudHandler.categories)
+        var rng = new Random();
+        foreach (var dictionary in HudHandler.GetCategories())
         {
             if (dictionary == null)
                 continue;
 
             foreach (var entry in dictionary)
             {
-                if (string.IsNullOrWhiteSpace(entry.Value) || _knownElementIds.Contains(entry.Value))
+                if (!HudHandler.RefreshAndValidateAddon(entry.Value))
                     continue;
 
                 var addonPtr = HudHandler.GetAddonPtr(entry.Value);
                 if (addonPtr == nint.Zero)
                     continue;
 
-                var pos = HudHandler.getHotbarPosition(addonPtr);
+                var pos = HudHandler.GetHotbarPosition(addonPtr);
                 if (!pos.HasValue)
                     continue;
 
-                var velocity = CreateRandomVelocity(stats.Speed, HudHandler._rng);
+                var velocity = HolyScreenSaver.HudHandler.HudHandler.CreateRandomVelocity(stats.Speed, rng);
 
                 stats.SavedHudStates.Add(new HudElement
                 {
@@ -226,7 +226,7 @@ public sealed class Plugin : IDalamudPlugin
                 });
                 _knownElementIds.Add(entry.Value);
 
-                HudHandler.addActiveHudElement(new ActiveHudElement
+                HudHandler.AddActiveHudElement(new ActiveHudElement
                 {
                     ElementId = entry.Value,
                     AddonPtr = addonPtr,
@@ -237,14 +237,7 @@ public sealed class Plugin : IDalamudPlugin
         }
     }
 
-    private static Vector2 CreateRandomVelocity(float speed, Random rng)
-    {
-        double angleRadians = rng.NextDouble() * 2.0 * Math.PI;
-        return new Vector2(
-            speed * (float)Math.Cos(angleRadians),
-            speed * (float)Math.Sin(angleRadians)
-        );
-    }
+    
 
     private void TeardownSession()
     {
@@ -254,7 +247,6 @@ public sealed class Plugin : IDalamudPlugin
         if (HudHandler == null)
             return;
 
-        HudHandler.clearActiveHudElements();
         HudHandler.Dispose();
         HudHandler = null;
     }
