@@ -20,6 +20,9 @@ public class Configuration : IPluginConfiguration
 
     public readonly Dictionary<ulong, CharacterStats> CharacterData = new();
 
+    [NonSerialized]
+    private readonly object _saveLock = new();
+
     public CharacterStats GetStats(ulong cid)
     {
         if (!CharacterData.ContainsKey(cid))
@@ -27,8 +30,23 @@ public class Configuration : IPluginConfiguration
 
         return CharacterData[cid];
     }
+
     public void Save()
     {
-        Plugin.PluginInterface.SavePluginConfig(this);
+        System.Threading.Tasks.Task.Run(() =>
+        {
+            lock (_saveLock)
+            {
+                Plugin.PluginInterface.SavePluginConfig(this);
+            }
+        });
+    }
+
+    public void SaveSync()
+    {
+        lock (_saveLock)
+        {
+            Plugin.PluginInterface.SavePluginConfig(this);
+        }
     }
 }

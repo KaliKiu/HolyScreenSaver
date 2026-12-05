@@ -1,16 +1,13 @@
 using Dalamud.Game.Command;
-using Dalamud.Game.NativeWrapper;
 using Dalamud.Interface.Windowing;
 using Dalamud.IoC;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using HolyScreenSaver.Data;
-using HolyScreenSaver.HudHandler;
 using HolyScreenSaver.Windows;
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Numerics;
 
 namespace HolyScreenSaver;
@@ -31,12 +28,14 @@ public sealed class Plugin : IDalamudPlugin
 
     private const string CommandName = "/holy";
     private static readonly TimeSpan AddonRefreshInterval = TimeSpan.FromSeconds(5);
+
     public Configuration Configuration { get; init; }
     public readonly WindowSystem WindowSystem = new("HolyScreenSaver");
     private ConfigWindow ConfigWindow { get; init; }
     private MainWindow MainWindow { get; init; }
 
     private readonly HashSet<string> _knownElementIds = new(StringComparer.Ordinal);
+    private readonly Random _rng = new();
     private DateTime _lastAddonRefresh = DateTime.MinValue;
     private bool _isDisposed;
 
@@ -67,10 +66,11 @@ public sealed class Plugin : IDalamudPlugin
             InitializeHudStates();
     }
 
-    public unsafe void InitializeHudStates()
+    public void InitializeHudStates()
     {
         if (_isDisposed)
             return;
+
         TeardownSession();
 
         var cid = PlayerState.ContentId;
@@ -89,12 +89,9 @@ public sealed class Plugin : IDalamudPlugin
 
         var handler = new HolyScreenSaver.HudHandler.HudHandler(GameGui);
         handler.SetCharacterStats(stats);
+        HudHandler = handler;
 
-        _knownElementIds.Clear();
-        stats.SavedHudStates.Clear();
         _lastAddonRefresh = DateTime.UtcNow;
-
-        var random = new Random();
 
         foreach (var dictionary in handler.GetCategories())
         {
@@ -103,49 +100,11 @@ public sealed class Plugin : IDalamudPlugin
 
             foreach (var entry in dictionary)
             {
-                if (string.IsNullOrWhiteSpace(entry.Value))
-                    continue;
-
-                var addonPtr = handler.GetAddonPtr(entry.Value);
-                if (addonPtr == nint.Zero)
-                {
-                    Log.Debug($"SKIP: {entry.Key} ({entry.Value}) not found in game memory (AddonPtr).");
-                    continue;
-                }
-
-                var pos = handler.GetHotbarPosition(addonPtr);
-                if (!pos.HasValue)
-                {
-                    Log.Debug($"SKIP: {entry.Key} ({entry.Value}) has no valid position (pos).");
-                    continue;
-                }
-
-                var velocity = HolyScreenSaver.HudHandler.HudHandler.CreateRandomVelocity(stats.Speed, random);
-
-                stats.SavedHudStates.Add(new HudElement
-                {
-                    ElementId = entry.Value,
-                    FirstPosition = pos.Value,
-                });
-                _knownElementIds.Add(entry.Value);
-
-                stats.SavedHudStates.Add(new HudElement
-                {
-                    ElementId = entry.Value,
-                    FirstPosition = pos.Value,
-                    scale = ((AtkUnitBase*)addonPtr)->Scale
-                });
-                handler.AddActiveHudElement(new ActiveHudElement
-                {
-                    ElementId = entry.Value,
-                    AddonPtr = addonPtr,
-                    CurrentPosition = pos.Value,
-                    Velocity = velocity,
-                });
+                if (!string.IsNullOrWhiteSpace(entry.Value))
+                    TryRegisterElement(entry.Value, stats);
             }
         }
 
-        HudHandler = handler;
         Configuration.Save();
     }
 
@@ -165,20 +124,17 @@ public sealed class Plugin : IDalamudPlugin
             _lastAddonRefresh = now;
         }
 
-        MoveElements(stats);
+        MoveElements();
     }
 
-    private void MoveElements(CharacterStats stats)
+    private void MoveElements()
     {
         if (HudHandler == null)
             return;
 
-        foreach (var element in stats.SavedHudStates)
+        foreach (var elementId in _knownElementIds)
         {
-            if (string.IsNullOrWhiteSpace(element.ElementId))
-                continue;
-
-            var activeElement = HudHandler.GetActiveHudElement(element.ElementId);
+            var activeElement = HudHandler.GetActiveHudElement(elementId);
             if (activeElement == null || activeElement.AddonPtr == nint.Zero)
                 continue;
 
@@ -187,26 +143,17 @@ public sealed class Plugin : IDalamudPlugin
         }
     }
 
-    private unsafe void AddonRefresh()
+    private void AddonRefresh()
     {
         if (_isDisposed || HudHandler == null)
             return;
 
-        var cid = PlayerState.ContentId;
         var stats = HudHandler.GetCharacterStats();
-        if (cid == 0 || stats == null)
+        if (PlayerState.ContentId == 0 || stats == null)
             return;
 
-        if (_knownElementIds.Count != stats.SavedHudStates.Count)
-        {
-            _knownElementIds.Clear();
-            foreach (var saved in stats.SavedHudStates)
-            {
-                if (!string.IsNullOrWhiteSpace(saved.ElementId))
-                    _knownElementIds.Add(saved.ElementId);
-            }
-        }
-        var rng = new Random();
+        bool configChanged = false;
+
         foreach (var dictionary in HudHandler.GetCategories())
         {
             if (dictionary == null)
@@ -214,107 +161,165 @@ public sealed class Plugin : IDalamudPlugin
 
             foreach (var entry in dictionary)
             {
-                if (!HudHandler.RefreshAndValidateAddon(entry.Value))
+                var elementId = entry.Value;
+                if (string.IsNullOrWhiteSpace(elementId))
                     continue;
 
-                var addonPtr = HudHandler.GetAddonPtr(entry.Value);
-                if (addonPtr == nint.Zero || (AtkUnitBase*)addonPtr == null)
-                    continue;
-                var pos = HudHandler.GetHotbarPosition(addonPtr);
-                if (!pos.HasValue)
-                    continue;
-
-                var velocity = HolyScreenSaver.HudHandler.HudHandler.CreateRandomVelocity(stats.Speed, rng);
-
-                _knownElementIds.Add(entry.Value);
-
-                HudHandler.AddActiveHudElement(new ActiveHudElement
+                if (_knownElementIds.Contains(elementId))
                 {
-                    ElementId = entry.Value,
-                    AddonPtr = addonPtr,
-                    CurrentPosition = pos.Value,
-                    Velocity = velocity,
-                    scale = ((AtkUnitBase*)addonPtr)->Scale
-                });
+                    if (HudHandler.GetActiveHudElement(elementId) != null)
+                    {
+                        HudHandler.RefreshAndValidateAddon(elementId);
+                        continue;
+                    }
+
+                    _knownElementIds.Remove(elementId);
+                }
+
+                if (TryRegisterElement(elementId, stats))
+                    configChanged = true;
             }
         }
+
+        if (configChanged)
+            Configuration.Save();
     }
 
     public void SetAndLoadHud()
     {
-        if(HudHandler.GetCharacterStats().MoveBool)
-        {
+        if (_isDisposed || HudHandler == null)
+            return;
+
+        if (HudHandler.GetCharacterStats().MoveBool)
             SetHUDLayout();
-        }
         else
-        {
             LoadHUDLayout();
-        }
     }
 
+    // Captures current HUD positions/scales into config and resets ActiveHudElement state to start from here
     public unsafe void SetHUDLayout()
     {
         if (_isDisposed || HudHandler == null)
             return;
 
-        var cid = PlayerState.ContentId;
         var stats = HudHandler.GetCharacterStats();
-        if (cid == 0 || stats == null)
+        if (PlayerState.ContentId == 0 || stats == null)
             return;
-        foreach (var dictionary in HudHandler.GetCategories())
+
+        foreach (var elementId in _knownElementIds)
         {
-            if (dictionary == null)
+            var element = HudHandler.GetActiveHudElement(elementId);
+            if (element == null)
                 continue;
 
-            foreach (var entry in dictionary)
-            {
-                var addonPtr = HudHandler.GetAddonPtr(entry.Value);
-                if (addonPtr == nint.Zero || (AtkUnitBase*)addonPtr == null)
-                {
-                    Log.Error("$Failed to get addon ptr for entry: {0}", entry.Value, " SetHudLayout");
-                    continue;
-                }
-                var pos = HudHandler.GetHotbarPosition(addonPtr);
-                if (!pos.HasValue)
-                    continue;
-                stats.SavedHudStates.Add(new HudElement
-                {
-                    ElementId = entry.Value,
-                    FirstPosition = pos.Value,
-                    scale = ((AtkUnitBase*)addonPtr)->Scale
-                });
+            if (element.AddonPtr == nint.Zero && !HudHandler.RefreshAndValidateAddon(elementId))
+                continue;
 
-            }
+            var pos = HudHandler.GetHotbarPosition(element.AddonPtr);
+            if (!pos.HasValue)
+                continue;
+
+            float currentScale = ((AtkUnitBase*)element.AddonPtr)->Scale;
+
+            element.CurrentPosition = pos.Value;
+            element.scale = currentScale;
+            element.Velocity = HolyScreenSaver.HudHandler.HudHandler.CreateRandomVelocity(stats.Speed, _rng);
+
+            UpsertSavedHudState(stats, element.ElementId, pos.Value, currentScale);
         }
+
         Configuration.Save();
     }
 
-    public unsafe void LoadHUDLayout()
+    // Restores saved HUD layout and resets ActiveHudElement position, scale, and velocity
+    public void LoadHUDLayout()
     {
         if (_isDisposed || HudHandler == null)
             return;
 
-        var cid = PlayerState.ContentId;
         var stats = HudHandler.GetCharacterStats();
-        if (cid == 0 || stats == null)
+        if (PlayerState.ContentId == 0 || stats == null)
             return;
-        foreach (var dictionary in HudHandler.GetCategories())
+
+        foreach (var saved in stats.SavedHudStates)
         {
-            if (dictionary == null)
+            if (saved == null || string.IsNullOrWhiteSpace(saved.ElementId))
                 continue;
 
-            foreach (var entry in dictionary)
+            var element = HudHandler.GetActiveHudElement(saved.ElementId);
+            if (element == null)
+                continue;
+
+            float targetScale = saved.scale > 0.01f ? saved.scale : 1f;
+
+            element.CurrentPosition = saved.FirstPosition;
+            element.scale = targetScale;
+            element.Velocity = HolyScreenSaver.HudHandler.HudHandler.CreateRandomVelocity(stats.Speed, _rng);
+
+            if (element.AddonPtr != nint.Zero || HudHandler.RefreshAndValidateAddon(saved.ElementId))
             {
-                var element = HudHandler.GetActiveHudElement(entry.Value);
-                if (element == null || element.AddonPtr == nint.Zero)
-                {
-                    continue;
-                }
-                HudHandler.SetHotbarPosition(element, stats.SavedHudStates.Find(e => e.ElementId == entry.Value).FirstPosition);
-                HudHandler.SetHotbarScale(element, stats.SavedHudStates.Find(e => e.ElementId == entry.Value).scale);
+                HudHandler.SetHotbarPosition(element, saved.FirstPosition);
+                HudHandler.SetHotbarScale(element, targetScale);
             }
         }
+    }
 
+    private unsafe bool TryRegisterElement(string elementId, CharacterStats stats)
+    {
+        if (HudHandler == null)
+            return false;
+
+        var addonPtr = HudHandler.GetAddonPtr(elementId);
+        if (addonPtr == nint.Zero || (AtkUnitBase*)addonPtr == null)
+            return false;
+
+        var pos = HudHandler.GetHotbarPosition(addonPtr);
+        if (!pos.HasValue)
+            return false;
+
+        float currentScale = ((AtkUnitBase*)addonPtr)->Scale;
+
+        HudHandler.AddActiveHudElement(new ActiveHudElement
+        {
+            ElementId = elementId,
+            AddonPtr = addonPtr,
+            CurrentPosition = pos.Value,
+            Velocity = HolyScreenSaver.HudHandler.HudHandler.CreateRandomVelocity(stats.Speed, _rng),
+            scale = currentScale
+        });
+        _knownElementIds.Add(elementId);
+
+        if (!stats.SavedHudStates.Exists(e => e.ElementId == elementId))
+        {
+            stats.SavedHudStates.Add(new HudElement
+            {
+                ElementId = elementId,
+                FirstPosition = pos.Value,
+                scale = currentScale
+            });
+            return true;
+        }
+
+        return false;
+    }
+
+    private static void UpsertSavedHudState(CharacterStats stats, string elementId, Vector2 position, float scale)
+    {
+        var existing = stats.SavedHudStates.Find(e => e.ElementId == elementId);
+        if (existing != null)
+        {
+            existing.FirstPosition = position;
+            existing.scale = scale;
+        }
+        else
+        {
+            stats.SavedHudStates.Add(new HudElement
+            {
+                ElementId = elementId,
+                FirstPosition = position,
+                scale = scale
+            });
+        }
     }
 
     private void TeardownSession()
@@ -339,6 +344,9 @@ public sealed class Plugin : IDalamudPlugin
 
     private void OnLogout(int type, int code)
     {
+        if (HudHandler != null)
+            HudHandler.GetCharacterStats().MoveBool = false;
+
         TeardownSession();
         Configuration?.Save();
     }
@@ -361,7 +369,7 @@ public sealed class Plugin : IDalamudPlugin
         TeardownSession();
 
         WindowSystem.RemoveAllWindows();
-        Configuration?.Save();
+        Configuration?.SaveSync();
         ConfigWindow.Dispose();
         MainWindow.Dispose();
 

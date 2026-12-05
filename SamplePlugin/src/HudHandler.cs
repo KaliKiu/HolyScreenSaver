@@ -250,6 +250,7 @@ namespace HolyScreenSaver.HudHandler
              
             element.Velocity = HolyScreenSaver.HudHandler.HudHandler.CreateRandomVelocity(characterstats.Speed, _rng);
         }
+        //returns 
         public unsafe bool RefreshAndValidateAddon(string elementId)
         {
             var activeElement = GetActiveHudElement(elementId);
